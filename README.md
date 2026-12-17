@@ -1,96 +1,77 @@
 # CachedAsyncImage
 
-A lightweight, production-ready image caching library for SwiftUI using Swift's native concurrency.
+Load a remote image in SwiftUI and reuse it across views and app launches. The shared cache checks memory first, then disk, then the network. Requests for the same URL share one download.
 
-[![Swift 6.0](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
-[![Platforms](https://img.shields.io/badge/Platforms-iOS%2015%20|%20macOS%2012%20|%20tvOS%2015%20|%20watchOS%208-blue.svg)](https://developer.apple.com)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-
-## Features
-
-- **Two-layer caching** — Fast in-memory cache backed by persistent disk storage
-- **Swift concurrency** — Built entirely with `actor` and `async/await`
-- **Request coalescing** — Concurrent requests for the same URL share one download
-- **Automatic expiration** — 30-day TTL with configurable policy
-- **Zero dependencies** — No Combine, no third-party libraries
-
-## Installation
-
-### Swift Package Manager
-
-Add to your `Package.swift`:
+## Show a thumbnail
 
 ```swift
-dependencies: [
-    .package(url: "https://github.com/iamducnhat/CachedAsyncImage.git", from: "1.0.0")
-]
-```
-
-Or in Xcode: **File → Add Package Dependencies** → paste the repository URL.
-
-## Usage
-
-### SwiftUI View
-
-```swift
+import SwiftUI
 import CachedAsyncImage
 
-struct ContentView: View {
+struct Thumbnail: View {
+    let url: URL
+
     var body: some View {
-        CachedAsyncImage(url: URL(string: "https://example.com/image.jpg")) { phase in
+        CachedAsyncImage(url: url) { phase in
             switch phase {
             case .empty:
                 ProgressView()
             case .success(let image):
-                image
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
+                image.resizable().scaledToFit()
             case .failure:
                 Image(systemName: "photo")
             }
         }
+        .frame(width: 72, height: 72)
     }
 }
 ```
 
-### Direct API
+For the built-in progress indicator and error image, use `CachedAsyncImage(url: url)`.
+
+## Install with Swift Package Manager
+
+In Xcode, choose **File → Add Package Dependencies** and enter
+`https://github.com/iamducnhat/CachedAsyncImage.git`.
+
+Or add the package to the dependencies in `Package.swift`.
 
 ```swift
-// Fetch image
-let image = try await ImageCache.shared.image(for: url)
-
-// Prefetch
-await ImageCache.shared.prefetch(urls: [url1, url2, url3])
-
-// Clear cache
-try await ImageCache.shared.clearAll()
-
-// Cleanup expired
-await ImageCache.shared.cleanupExpired()
+.package(url: "https://github.com/iamducnhat/CachedAsyncImage.git", from: "1.0.2")
 ```
 
-## Architecture
+Add `"CachedAsyncImage"` to your target’s dependencies. The package has no third-party dependencies.
 
+## Prefetch and remove images
+
+```swift
+import Foundation
+import CachedAsyncImage
+
+func prefetchThumbnails(_ urls: [URL]) async {
+    await ImageCache.shared.prefetch(urls: urls)
+}
+
+func invalidateThumbnail(at url: URL) async {
+    await ImageCache.shared.removeImage(for: url)
+}
 ```
-Request → Memory Cache → Disk Cache → Network
-              ↓              ↓
-           (hit)          (hit + valid)
-              ↓              ↓
-           Return ←──────────┘
-```
 
-| Component | Description |
-|-----------|-------------|
-| `MemoryCache` | `NSCache` wrapper with auto-eviction |
-| `DiskCache` | Actor-protected `FileManager` storage |
-| `ImageCacheActor` | Coordinator with request coalescing |
-| `CachePolicy` | 30-day expiration logic |
+The cache key is the full URL. If the image changes at the same URL, remove the old entry before loading the replacement.
 
-## Requirements
+| Operation | Effect |
+| --- | --- |
+| `try await ImageCache.shared.image(for: url)` | Loads the platform image directly. |
+| `await ImageCache.shared.cleanupExpired()` | Removes expired disk entries and returns the count. |
+| `await ImageCache.shared.diskCacheSize()` | Reports the size of the disk cache in bytes. |
+| `try await ImageCache.shared.clearAll()` | Clears memory and disk entries. |
 
-- iOS 15.0+ / macOS 12.0+ / tvOS 15.0+ / watchOS 8.0+
-- Swift 6.0+
+The [default disk policy](Sources/CachedAsyncImage/CachePolicy.swift) expires entries after 30 days. [DiskCache](Sources/CachedAsyncImage/DiskCache.swift) checks the age when it reads a file. In-memory images can remain available until eviction or explicit removal. The operating system can reclaim the cache directory earlier.
+
+## Compatibility
+
+The [package manifest](Package.swift) targets Swift 6, iOS 15, macOS 12, tvOS 15 and watchOS 8 or later. Building for macOS 12 or 13 with Swift 6.4 produces availability warnings for the `Sendable` conformance of `NSImage`, which starts in macOS 14.
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+[MIT](LICENSE) © 2026 Nguyen Duc Nhat
